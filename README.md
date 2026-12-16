@@ -2,18 +2,21 @@
 
 > Windows · macOS 단말의 보안 설정을 한 번에 점검하고, 위험이 낮은 항목은 자동으로 조치한 뒤, 결과를 Google Sheet로 모으는 도구입니다. IT 전담 인력이 없는 소규모 조직에서 비전문가도 더블클릭만으로 실행할 수 있도록 만들었습니다.
 
-Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판정 기준은 「주요정보통신기반시설 기술적 취약점 분석·평가」의 PC/Windows 점검 영역, 국가정보원 PC 보안 점검 항목, ISMS-P 단말 통제, 그리고 Microsoft·Apple 보안 기준선에 근거합니다.
+Windows는 30개, macOS는 18개 항목을 점검합니다. v1.1부터 **실행하면 OS 버전을 자동으로 판별**해 지원 종료(EOL) 여부를 판정하고, Home·Server·도메인·LTSC 등 환경에 맞게 점검·조치 범위를 스스로 조정합니다. 점검 항목과 판정 기준은 「주요정보통신기반시설 기술적 취약점 분석·평가」의 PC/Windows 점검 영역, 국가정보원 PC 보안 점검 항목, ISMS-P 단말 통제, 그리고 Microsoft·Apple 보안 기준선에 근거합니다.
 
 ---
 
 ## 목차
 
+- [빠른 시작 (v1.1)](#빠른-시작-v11)
+- [v1.1 변경 사항](#v11-변경-사항)
 - [개요](#개요)
 - [주요 특징](#주요-특징)
 - [동작 방식](#동작-방식)
 - [점검 항목](#점검-항목)
   - [Windows (30개)](#windows-30개)
-  - [macOS (16개)](#macos-16개)
+  - [macOS (18개)](#macos-18개)
+- [OS 버전 자동 판별](#os-버전-자동-판별)
 - [자동 조치 범위](#자동-조치-범위)
 - [근거 자료](#근거-자료)
 - [사용법](#사용법)
@@ -25,6 +28,33 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 - [기여](#기여)
 - [면책](#면책)
 - [라이선스](#라이선스)
+
+---
+
+## 빠른 시작 (v1.1)
+
+| 단계 | Windows | macOS |
+|------|---------|-------|
+| 1. 압축 풀기 | `windows/` 폴더째 그대로 | `macos/` 폴더째 그대로 |
+| 2. 실행 | `보안점검조치_실행.bat` 더블클릭 → UAC [예] | `Mac_보안점검조치.command` 더블클릭 (최초 1회 Gatekeeper 허용) |
+| 3. 메뉴 선택 | `Enter` = 점검 + 자동 조치 · `2` = 점검만 · `3` = 원복 | 동일 |
+| 4. 결과 확인 | 같은 폴더의 `WinSec_*.txt/.json` | 같은 폴더의 `MacSec_*.txt/.json` |
+
+옵션을 외울 필요가 없습니다. 일괄 배포처럼 메뉴 없이 돌려야 하면 `config.txt` 에 `RUN_MODE=auto`(점검+조치) 또는 `RUN_MODE=check`(점검만) 한 줄만 넣으면 됩니다.
+
+## v1.1 변경 사항
+
+| 구분 | v1.0 | v1.1 |
+|------|------|------|
+| 실행 방식 | 더블클릭 = 무조건 자동 조치, 점검만·원복은 명령줄 옵션 필요 | 더블클릭 → **번호 메뉴**(Enter=점검+조치 / 2=점검만 / 3=원복) |
+| 설정 위치 | `sheet_config.txt`(시트) + 스크립트 본체(기준값) | **`config.txt` 한 곳**(시트·담당자·기준값·실행 모드). 본체 편집 불필요. `sheet_config.txt` 도 계속 읽음 |
+| OS 버전 | 버전·빌드를 표시만 함(PC-07 '정보') | **수명주기 표로 EOL 자동 판정**(PC-07 양호/권고/취약), macOS는 N-2 정책으로 판정(MAC-17) |
+| 환경별 분기 | Home 일부 안내 | **Server**: 업무 서비스 자동 중지 생략 · **도메인 가입**: 계정 정책 로컬 조치 생략(GPO 우선) · **LTSC/IoT**: LTSC 수명주기 적용 · **Windows 10 미만/PS 5.1 미만**: 점검만 |
+| macOS 버전 대응 | 13+ 화면 잠금 '정보' 처리 | `sysadminctl` 로 화면 잠금 상태 판정 · SSH는 `systemsetup` 실패 시 `launchctl` 자동 대체 |
+| 신규 항목 | — | MAC-17 OS 버전 지원 상태 · MAC-18 미설치 업데이트(softwareupdate) |
+| 원복(Windows) | `.reg`·`secpol` 수동 복원 | 메뉴 [3] / `-Restore` 로 **`restore.ps1` 자동 실행**(레지스트리 신규 값 삭제·서비스·방화벽·SMBv1·감사 정책 포함) |
+| 조치 내역 정확도 | 일부 항목은 이미 양호여도 '적용'으로 집계(macOS) | 실제로 바꾼 항목만 '적용', 이미 양호면 '유지' |
+| 결과 집계 | — | JSON `osProfile` 추가, 시트·엑셀에 'OS지원상태'·'OS지원종료일' 컬럼 |
 
 ---
 
@@ -51,20 +81,23 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 
 한 번 실행하면 아래 순서가 자동으로 이어집니다.
 
-```
-0. 단말 정보 수집(자산)
-        ↓
-1~5. 보안 점검(영역별 항목 탐지)
-        ↓
-   점검(탐지) 요약 — 조치 전 상태(양호 / 취약 / 권고 / 정보)
-        ↓
-   저위험 항목 자동 조치 (--check-only 지정 시 생략)
-        ↓
-   조치 결과 출력 + 백업/원복 파일 생성
-        ↓
-   조치 후 재점검 — 조치한 항목을 다시 읽어 '조치 전 → 조치 후' 비교, 최종 판정 갱신
-        ↓
-   최종 요약 + 텍스트·JSON 저장 → (설정 시) Google Sheet 전송
+```mermaid
+flowchart TD
+    A[더블클릭 실행] --> B[config.txt 읽기]
+    B --> C[OS 버전 자동 판별<br/>제품·버전·빌드·에디션·채널]
+    C --> D{실행 모드}
+    D -- "명령줄 옵션 / RUN_MODE" --> F
+    D -- "메뉴 [1] 점검+조치" --> F[0. 단말 정보 수집]
+    D -- "메뉴 [2] 점검만" --> F
+    D -- "메뉴 [3] 원복" --> R[최근 restore 스크립트 실행] --> Z[종료]
+    F --> G[OS별 적용 범위 조정<br/>Home·Server·도메인·LTSC]
+    G --> H[1~5. 영역별 보안 점검<br/>+ OS 지원 상태 EOL 판정]
+    H --> I{점검만?}
+    I -- 예 --> S
+    I -- 아니오 --> J[설정 백업 + 저위험 항목 자동 조치<br/>원복 스크립트 생성]
+    J --> K[조치 후 재점검<br/>조치 전 → 조치 후 비교]
+    K --> S[최종 요약 + TXT·JSON 저장]
+    S --> T[(설정 시 Google Sheet 전송)]
 ```
 
 조치 후 자동으로 다시 점검하므로, 결과를 확인하려고 두 번 실행할 필요가 없습니다. 바뀐 항목은 "조치 전 → 조치 후"로 함께 표시되고, 최종 요약·JSON·시트에는 조치 후 상태가 반영됩니다. 다만 패스워드 정책 등 일부 설정은 사용자의 다음 로그인/재부팅부터 완전히 적용됩니다.
@@ -122,7 +155,7 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 | ID | 항목 | 판정 기준(요약) | 조치 |
 |----|------|----------------|------|
 | PC-06 | 최신 보안 패치 적용 | 미적용 보안 업데이트가 없으면 양호 | 직접 |
-| PC-07 | 서비스팩/버전·빌드 | OS 버전·빌드 확인 | 직접 |
+| PC-07 | OS 버전 지원 상태(EOL) | 수명주기 표 기준 지원 중=양호, 종료 90일 이내=권고, 종료=취약 | 직접 |
 | PC-08 | 백신 설치·업데이트 | 설치 + 시그니처 7일 이내면 양호 | 직접 |
 | PC-09 | 백신 실시간 감시 | 실시간 감시가 켜져 있으면 양호 | 직접 |
 
@@ -149,7 +182,7 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 | ADD-16 | 로그온 경고 배너 설정 | 경고 문구가 설정되어 있으면 양호 | 권고 |
 | ADD-17 | 자동 로그온 해제 | 해제(0/미설정)면 양호 | 자동 |
 
-### macOS (16개)
+### macOS (18개)
 
 같은 영역 관점을 macOS 보안 기준선(CIS Apple macOS Benchmark, Apple Platform Security)에 맞춰 적용했습니다.
 
@@ -171,6 +204,57 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 | MAC-14 | 나의 Mac 찾기(Find My) | 켜져 있으면 양호 | 직접 |
 | MAC-15 | Time Machine 백업 | 백업 대상이 설정되어 있으면 양호 | 직접 |
 | MAC-16 | 펌웨어/복구 보호 | 외부 디스크 부팅·복구 진입 제한 확인 | 정보 |
+| MAC-17 | OS 버전 지원 상태 | 최신·N-1이면 양호, N-2 권고, 그보다 오래되면 취약(추정) | 직접 |
+| MAC-18 | 미설치 업데이트 | `softwareupdate -l` 대기 항목이 없으면 양호 | 직접 |
+
+---
+
+## OS 버전 자동 판별
+
+실행 즉시 OS를 읽어 아래 정보를 결과 헤더·JSON(`osProfile`)·시트에 기록하고, 점검·조치 범위를 자동으로 조정합니다.
+
+### Windows
+
+| 판별 값 | 읽는 위치 | 쓰임 |
+|---------|-----------|------|
+| 제품(10/11/Server) | `CurrentBuild`(22000 이상=11), `Win32_OperatingSystem.ProductType` | 수명주기 표 선택, 서버 분기 |
+| 버전(22H2 등)·빌드·UBR | `HKLM\...\Windows NT\CurrentVersion` | EOL 판정, 보고서 표시 |
+| 채널 | `EditionID` → Home/Pro(HP) · Enterprise/Education(EE) · LTSC · IoT | 채널별 지원 종료일 적용 |
+| 도메인 가입 | `Win32_ComputerSystem.PartOfDomain` | 계정 정책 로컬 조치 생략(GPO 우선) |
+| PowerShell 버전 | `$PSVersionTable` | 5.1 미만이면 점검만 |
+| ESU 라이선스 | `SoftwareLicensingProduct`(이름에 ESU, 활성) | Windows 10 EOL 후 ESU 가입 PC는 취약 대신 권고 |
+
+**수명주기 표(기준일 2026-12, 스크립트 내장)**
+
+| 빌드 | 제품·버전 | Home/Pro | Enterprise/Education | LTSC | IoT LTSC |
+|------|-----------|----------|----------------------|------|----------|
+| 19044 | Windows 10 21H2 | 2023-06-13 | 2024-06-11 | 2027-01-12 | 2032-01-13 |
+| 19045 | Windows 10 22H2 | 2025-10-14 | 2025-10-14 | — | — |
+| 22000 | Windows 11 21H2 | 2023-10-10 | 2024-10-08 | — | — |
+| 22621 | Windows 11 22H2 | 2024-10-08 | 2025-10-14 | — | — |
+| 22631 | Windows 11 23H2 | 2025-11-11 | 2026-11-10 | — | — |
+| 26100 | Windows 11 24H2 | 2026-10-13 | 2027-10-12 | 2029-10-09 | 2034-10-10 |
+| 26200 | Windows 11 25H2 | 2027-10-12 | 2028-10-10 | — | — |
+| 14393 / 17763 / 20348 / 26100 | Server 2016 / 2019 / 2022 / 2025 | 연장 지원 2027-01-12 / 2029-01-09 / 2031-10-14 / 2034-10-10 [불확실] | | | |
+
+- 표에 없는 **더 새로운 빌드**(예: 26H2)는 '미등록(신규 추정)'으로 표시하고 PC-07을 '정보'로 둡니다. 새 기능 업데이트가 나오면 표에 한 줄 추가하면 됩니다.
+- 날짜 출처: Microsoft Learn 「Windows 11 release information」·「Windows 10 release information」·제품별 Lifecycle 페이지. **Server 2025 종료일과 IoT/LTSC 일부 날짜는 [불확실]** 이므로 인증·심사 인용 전 원문을 재확인하세요.
+- 판정: 지원 중 = 양호, 종료까지 `EOL_WARN_DAYS`(기본 90일) 이하 = 권고, 종료 후 = 취약.
+
+### macOS
+
+Apple은 macOS 지원 종료일을 공식 발표하지 않습니다. 업계 관행(최신 + 직전 2개 주 버전까지 보안 업데이트 제공, **N-2**)에 따라 **추정 판정**합니다.
+
+| 상태 | 판정 | 예(최신이 27일 때) |
+|------|------|-------------------|
+| 최신 / N-1 | 양호 | 27, 26 Tahoe |
+| N-2 (일부 보안 패치만 제공) | 권고 | 15 Sequoia |
+| N-3 이하 | 취약 | 14 Sonoma 이하 |
+
+- 최신 주 버전은 2025년부터의 연도 기반 번호(26 = 2025년 가을)를 이용해 날짜로 추정합니다(10월부터 다음 번호). 추정이 틀리면 `config.txt` 에 `MAC_LATEST_MAJOR=` 로 고정하세요. 이 Mac이 더 새로운 버전이면 자동으로 그 값을 씁니다.
+- **macOS 27 이후의 존재·번호는 추정값**입니다 [불확실].
+- 버전별 명령 자동 선택: 화면 잠금(13+ `sysadminctl -screenLock status`), Gatekeeper(15+ 명령 변경 불가 → 설정 안내), 원격 로그인(`systemsetup` 실패 시 `launchctl`).
+- 13(Ventura) 미만은 도구 지원 범위 밖으로 보고 '점검만' 수행합니다.
 
 ---
 
@@ -203,6 +287,8 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 - **PC-06 패치(Windows)**: Windows Update 검색 API는 Defender 시그니처와 단계적 배포(아직 이 PC 차례가 아닌) 항목까지 '미설치'로 보고합니다. 이 도구는 **분류(Definition Updates)와 자동 선택 여부(AutoSelectOnWebSites) 같은 속성 기준**으로 그런 항목을 미적용 집계에서 제외해, 사용자가 Windows Update 창에서 실제로 설치할 수 있는 패치만 셉니다. (KB 이름을 박지 않으므로 다음에 다른 항목이 와도 자동으로 적용됩니다. 제외된 항목은 보고서 근거에 함께 표시합니다.)
 - **PC-10 방화벽(Windows)**: 백신 등 타사 보안 제품이 Windows 방화벽을 대신 관리하는 환경에서는, Windows 방화벽이 꺼져 있어도 거짓 '취약'으로 보지 않고 '양호/정보'로 보고하며 Windows 방화벽 강제 켜기를 생략합니다(켜도 제품이 다시 끄는 충돌 방지). 판단은 Windows 보안 센터에 등록된 방화벽/백신 제품으로 합니다.
 - **macOS Sequoia(15)**: Gatekeeper(`spctl`)나 화면 잠금처럼 명령으로 더는 바꿀 수 없는 항목은, 잘못된 값을 쓰지 않고 시스템 설정 경로 안내로 대체합니다.
+- **Windows Server**: IIS·FTP·라우팅 등은 업무 서비스일 수 있어 PC-04 자동 중지를 생략하고 '담당자 문의'로 전환합니다.
+- **도메인 가입 PC**: 도메인 계정의 암호·잠금 정책은 도메인 GPO가 결정하므로 로컬 `net accounts` 조치를 생략합니다(로컬 변경은 효과가 없거나 GPO로 덮어써짐).
 
 ---
 
@@ -232,7 +318,7 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 | ADD-04 | SMBv1 비활성화 | W-12 NetBIOS 바인딩 계열 + SMB/EternalBlue 권고 | KISA 기반시설·KISA 권고 | 유사 |
 | ADD-11 | 원격 데스크톱(RDP) 제한 | W-18 RDS 제거 / 보안 관리 | KISA 기반시설 Windows | 유사 |
 | PC-06 | 최신 보안 패치(HOT FIX) | W-20 최신 HOT FIX 적용 | KISA 기반시설 Windows | 정확 |
-| PC-07 | 서비스팩/버전 | W-19 최신 서비스 팩 적용 | KISA 기반시설 Windows | 정확 |
+| PC-07 | OS 버전 지원 상태(EOL) | W-19 최신 서비스 팩 적용 (Windows 10/11은 기능 업데이트 단위로 판정) | KISA 기반시설 Windows | 유사 |
 | PC-08 | 백신 설치·업데이트 | W-24 백신 프로그램 설치 / W-21 백신 업데이트 | KISA 기반시설 Windows | 정확 |
 | PC-09 | 백신 실시간 감시 | W-21 백신 업데이트 계열(실시간 보호) | KISA 기반시설 Windows | 유사 |
 | ADD-12 | 감사 정책 설정 | W-22 로그의 정기적 검토·보고 / 로그 관리 영역 | KISA 기반시설 Windows | 유사 |
@@ -271,6 +357,8 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 | MAC-14 | 나의 Mac 찾기(Find My) | 분실 단말 보호(Find My) | CIS macOS·Apple | 유사 |
 | MAC-15 | Time Machine 백업 | Time Machine 백업·암호화 | CIS macOS | 유사 |
 | MAC-16 | 펌웨어/복구 보호 | 펌웨어 암호/복구 잠금 | CIS macOS | 유사 |
+| MAC-17 | OS 버전 지원 상태 | 지원되는 macOS 버전 사용 | CIS macOS·Apple 보안 업데이트 공지 | 유사 |
+| MAC-18 | 미설치 업데이트 | 소프트웨어 업데이트 적용(PC-06 대응) | CIS macOS | 정확 |
 
 ### 출처
 
@@ -292,34 +380,48 @@ Windows는 30개, macOS는 16개 항목을 점검합니다. 점검 항목과 판
 
 ```
 endpoint-security-toolkit/
-├── windows/        # Windows용: 보안점검조치_실행.bat, win_sec.ps1, sheet_config.txt
-├── macos/          # macOS용:   Mac_보안점검조치.command, sheet_config.txt
+├── windows/        # Windows용: 보안점검조치_실행.bat, win_sec.ps1, config.txt
+├── macos/          # macOS용:   Mac_보안점검조치.command, config.txt
 ├── google-sheet/   # (선택) 결과 수집용 Apps Script + SETUP.md
 └── tools/          # 결과 집계 스크립트 aggregate_to_excel.py
 ```
 
-각 플랫폼 폴더 안 파일들은 **같은 폴더에 그대로** 두어야 합니다(스크립트가 같은 폴더의 `sheet_config.txt` 를 읽습니다). 배포할 때는 해당 플랫폼 폴더만 압축해 사용자에게 전달하면 됩니다.
+각 플랫폼 폴더 안 파일들은 **같은 폴더에 그대로** 두어야 합니다(스크립트가 같은 폴더의 `config.txt` 를 읽습니다). 배포할 때는 해당 플랫폼 폴더만 압축해 사용자에게 전달하면 됩니다.
 
-### 2. (선택) Google Sheet 연동 설정
+### 2. (선택) config.txt 설정
 
-결과를 여러 대에서 한 시트로 모으려면, **본인 소유의** Google Sheet에 Apps Script(`google-sheet/google_sheet_endpoint.gs`)를 직접 배포한 뒤, 각 플랫폼 폴더의 **`sheet_config.txt`** 에 그 웹앱 URL을 넣습니다.
+모든 설정은 각 플랫폼 폴더의 **`config.txt`** 한 곳에서 합니다. 비워 두면 기본값으로 동작합니다.
+
+| 키 | 기본값 | 설명 |
+|----|--------|------|
+| `RUN_MODE` | `ask` | `ask`=메뉴 / `auto`=메뉴 없이 점검+조치 / `check`=메뉴 없이 점검만 |
+| `OWNER_EMAIL` | (질문) | 담당자 이메일 미리 지정(일괄 배포용) |
+| `SHEET_URL` / `SHEET_TOKEN` | — | Google Sheet 전송(아래) |
+| `MIN_PW_LEN` | 8 | (Windows) 패스워드 최소 길이 8~14 |
+| `MAX_PW_AGE` | 90 | (Windows) 최대 사용기간 판정 기준(자동 적용 안 함) |
+| `LOCKOUT_THRESHOLD` | 10 | (Windows) 계정 잠금 임계값 1~10 |
+| `SCREENSAVER_SEC` | 600 | (Windows) 화면 보호기 대기 60~900초 |
+| `EOL_WARN_DAYS` | 90 | (Windows) OS 지원 종료 임박 판정 일수 |
+| `MAC_LATEST_MAJOR` | 자동 | (macOS) 최신 macOS 주 버전 고정(예: 26) |
+
+결과를 여러 대에서 한 시트로 모으려면, **본인 소유의** Google Sheet에 Apps Script(`google-sheet/google_sheet_endpoint.gs`)를 직접 배포한 뒤 `config.txt` 에 웹앱 URL을 넣습니다.
 
 ```
 SHEET_URL=https://script.google.com/macros/s/AKfyc...(본인 URL).../exec
-SHEET_TOKEN=your-secret-token
+SHEET_TOKEN=****(배포 담당자만 관리)****
 ```
 
 배포·설정 전체 절차는 **[google-sheet/SETUP.md](google-sheet/SETUP.md)** 를 참고하세요. 시트를 안 쓰면 비워두면 됩니다(점검·조치는 정상 동작).
 
 > 이 저장소에는 어떤 수집 서버 주소도 들어 있지 않습니다. 결과에는 자산 정보가 포함되니 **반드시 본인 시트에 모으고 공유 범위를 제한**하세요.
 >
-> **`sheet_config.txt` 만 수정하세요. 스크립트 본체(`.ps1`/`.command`)는 편집하지 마세요** — 편집기로 저장하면 인코딩이 깨져 다른 PC에서 실행 오류가 날 수 있습니다([주의사항](#주의사항) 참고).
+> **`config.txt` 만 수정하세요. 스크립트 본체(`.ps1`/`.command`)는 편집하지 마세요** (v1.0의 `sheet_config.txt` 도 계속 읽으며, 둘 다 있으면 `config.txt` 우선) — 편집기로 저장하면 인코딩이 깨져 다른 PC에서 실행 오류가 날 수 있습니다([주의사항](#주의사항) 참고).
 
 ### 3. 실행
 
 #### Windows
 
-`windows/` 폴더의 `보안점검조치_실행.bat` 을 더블클릭합니다. 관리자 권한 요청(UAC)이 뜨면 [예]를 누릅니다. 점검 → 자동 조치 → 결과 출력이 한 번에 진행됩니다.
+`windows/` 폴더의 `보안점검조치_실행.bat` 을 더블클릭합니다. 관리자 권한 요청(UAC)이 뜨면 [예]를 누릅니다. 감지된 OS·지원 상태가 표시된 뒤 메뉴가 나오며, **Enter** 를 누르면 점검 → 자동 조치 → 결과 출력이 한 번에 진행됩니다.
 
 #### macOS
 
@@ -329,27 +431,35 @@ SHEET_TOKEN=your-secret-token
 - **macOS 14(Sonoma) 이하**: 파일 우클릭(Control+클릭) → [열기] → 다시 [열기]
 - **터미널 방식(빠름)**: 터미널에 `xattr -dr com.apple.quarantine ` 입력 후(끝에 한 칸) 폴더를 드래그하고 Enter
 
-설정 변경 단계에서 로그인 암호(또는 Touch ID)를 한 번 물을 수 있습니다.
+실행하면 감지된 macOS 버전·지원 상태와 메뉴가 표시됩니다(Enter = 점검 + 자동 조치). 설정 변경 단계에서 로그인 암호(또는 Touch ID)를 한 번 물을 수 있습니다.
 
 #### 실행 옵션
 
+메뉴로 충분하며, 아래 옵션은 스크립트 배포·자동화용입니다(옵션 지정 시 메뉴 생략).
+
 | 옵션 (Windows / macOS) | 설명 |
 |------------------------|------|
-| `-CheckOnly` / `--check-only` | 점검만 하고 자동 조치는 생략(테스트용) |
-| `-Force` / `--force` | 담당자 이메일 질문 없이 완전 무인 실행 |
+| `-CheckOnly` / `--check-only` | 점검만 하고 자동 조치는 생략 |
+| `-Force` / `--force` | 메뉴·이메일 질문 없이 완전 무인 실행(점검 + 자동 조치) |
+| `-Restore` / `--restore` | 가장 최근 조치를 되돌림 |
+| `-ConfigPath` / `--config` | 다른 위치의 설정 파일 사용 |
 | `-OwnerEmail` / `--email` | 담당자(자산 식별) 이메일 지정 |
 | `-SheetUrl` / `--sheet-url` | 설정 파일 대신 명령줄로 URL 전달(우선 적용) |
 
 예시:
 
 ```powershell
-# Windows — 점검만
+# Windows — 점검만 (bat에 옵션 전달도 가능: 보안점검조치_실행.bat -CheckOnly)
 powershell -ExecutionPolicy Bypass -File win_sec.ps1 -CheckOnly
+# Windows — 최근 조치 되돌리기
+powershell -ExecutionPolicy Bypass -File win_sec.ps1 -Restore
 ```
 
 ```bash
 # macOS — 점검만
 bash Mac_보안점검조치.command --check-only
+# macOS — 최근 조치 되돌리기
+bash Mac_보안점검조치.command --restore
 ```
 
 ### 4. 결과 집계
@@ -373,7 +483,7 @@ python3 tools/aggregate_to_excel.py
 |------|------|
 | `WinSec_<호스트>_<시각>.txt` / `MacSec_...txt` | 사람이 읽는 점검·조치 보고서 |
 | `WinSec_<호스트>_<시각>.json` / `MacSec_...json` | 집계용 구조화 결과(데이터 스키마 `winsec/1`, 도구 버전 `toolVersion` 포함) |
-| `WinSec_백업_<호스트>_<시각>` (Windows) | 조치 전 설정 백업 |
+| `WinSec_백업_<호스트>_<시각>` (Windows) | 조치 전 설정 백업 + `restore.ps1`(원복 스크립트) |
 | `MacSec_원복_<호스트>_<시각>.command` (macOS) | 조치 전으로 되돌리는 스크립트 |
 
 ## 수집·미수집 데이터
@@ -385,13 +495,14 @@ python3 tools/aggregate_to_excel.py
 
 ## 되돌리기(원복)
 
-- **Windows**: 조치 전 설정을 `WinSec_백업_...` 에 저장합니다.
+- **가장 쉬운 방법**: 실행 메뉴에서 **[3] 지난 조치 되돌리기** 를 고르면 가장 최근 백업으로 되돌립니다(`-Restore` / `--restore` 와 동일).
+- **Windows**: 조치 전 설정을 `WinSec_백업_...` 에 저장하고, 실제로 바꾼 항목만 역순으로 되돌리는 `restore.ps1` 을 함께 만듭니다(계정 정책·감사 정책·레지스트리 신규 값 삭제·서비스 시작 유형·방화벽 프로필·SMBv1·Guest). `.reg` 파일은 보조 백업입니다.
 - **macOS**: `MacSec_원복_...command` 를 실행하면 조치 전 상태로 되돌립니다.
 - 자동 로그인이 꺼져 시작 시 암호 입력이 생기는 등 변화가 불편하면 위 파일로 복구하거나 담당자에게 문의하면 됩니다.
 
 ## 주의사항
 
-- **스크립트 본체를 편집기로 열어 저장하지 마세요.** Windows `.ps1` 은 한글 처리를 위해 UTF-8 BOM으로 저장되어 있는데, 편집기 저장 시 BOM이 빠지면 한국어 코드페이지(CP949) 환경에서 한글이 깨져 파싱 오류가 납니다. 설정은 `sheet_config.txt`(영문이라 인코딩 무관)에만 넣으세요.
+- **스크립트 본체를 편집기로 열어 저장하지 마세요.** Windows `.ps1` 은 한글 처리를 위해 UTF-8 BOM으로 저장되어 있는데, 편집기 저장 시 BOM이 빠지면 한국어 코드페이지(CP949) 환경에서 한글이 깨져 파싱 오류가 납니다. 설정은 `config.txt` 에만 넣으세요(키·값이 영문이라 저장 인코딩과 무관).
   - macOS `.command` 는 반대로 **BOM이 없어야** 합니다(셔뱅이 깨짐). `.ps1` 에만 BOM이 필요합니다.
 - **관리자/암호 권한**이 없으면 일부 항목은 '정보'로 표시되고 조치가 적용되지 않습니다.
 - 실제 적용 효과는 각 OS에서만 검증됩니다. 배포 전 **`--check-only` 로 점검만 먼저 돌려** 결과를 확인하길 권합니다.
@@ -401,7 +512,7 @@ python3 tools/aggregate_to_excel.py
 
 ## 버전
 
-현재 **v1.0** (첫 공식 릴리스). 도구 버전은 실행 화면·보고서 헤더, JSON의 `toolVersion`, 그리고 (연동 시) 시트의 '도구버전' 컬럼에 기록됩니다. Windows·macOS는 같은 버전 번호로 함께 배포합니다.
+현재 **v1.1** (2026-12-16). 변경 내용은 [v1.1 변경 사항](#v11-변경-사항) 참고. v1.0 결과(JSON)·`sheet_config.txt`·시트와 호환됩니다. 도구 버전은 실행 화면·보고서 헤더, JSON의 `toolVersion`, 그리고 (연동 시) 시트의 '도구버전' 컬럼에 기록됩니다. Windows·macOS는 같은 버전 번호로 함께 배포합니다.
 
 ## 기여
 
