@@ -37,7 +37,7 @@ $RunMode         = 'ask'    # ask=메뉴 표시 / auto=점검+자동조치 / che
 $BannerCaption   = "보안 공지"
 $BannerText      = "본 PC는 회사 자산이며 무단 사용을 금합니다."
 $TOOL_VERSION    = '1.1'          # 도구 버전 (Win·Mac 공통, 릴리스마다 갱신)
-$TOOL_BUILD      = '2026-12-16'   # 빌드 일자
+$TOOL_BUILD      = '2026-12-17'   # 빌드 일자
 #==============================================================================================
 
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
@@ -74,6 +74,16 @@ $LockoutDuration      = CfgInt 'LOCKOUT_DURATION'  $LockoutDuration 1 99999
 $LockoutWindow        = CfgInt 'LOCKOUT_WINDOW'    $LockoutWindow 1 99999
 $PolicyScreenSaverSec = CfgInt 'SCREENSAVER_SEC'   $PolicyScreenSaverSec 60 900
 $EolWarnDays          = CfgInt 'EOL_WARN_DAYS'     $EolWarnDays 0 365
+# --- 스크립트 빌더(builder/)가 환경에 맞춰 넣는 값: 항목 제외·자동 조치 제외·예상 환경 ---
+function CfgList { param($key) if ($cfg.ContainsKey($key)) { @($cfg[$key] -split '[,;\s]+' | Where-Object { $_ } | ForEach-Object { $_.ToUpper() }) } else { @() } }
+$script:skipSet  = CfgList 'SKIP_ITEMS'     # 점검 자체를 하지 않을 항목 ID
+$script:noFixSet = CfgList 'NO_FIX_ITEMS'   # 점검은 하되 자동 조치는 하지 않을 항목 ID
+$ProfileName   = "$($cfg.PROFILE_NAME)"
+$ExpectProduct = "$($cfg.EXPECT_PRODUCT)"; $ExpectVersion = "$($cfg.EXPECT_VERSION)"; $ExpectEdition = "$($cfg.EXPECT_EDITION)"
+function Fix-Allowed { param($id,$label)
+  if ($script:skipSet -contains $id -or $script:noFixSet -contains $id) { Log "  [안내] $label ($id): 담당자 설정에 따라 자동 조치 제외"; return $false }
+  return $true
+}
 
 #=== OS 버전 자동 판별 + 수명주기(지원 종료일) 표 ===
 # 출처: Microsoft Learn — Lifecycle FAQ / Windows 10·11 release information (기준일 2026-12).
@@ -256,6 +266,8 @@ function Reassess {
 
 function Emit {
   param($id,$title,$result,$evidence,$basis,$fix)
+  if ($script:skipSet -contains $id) { return }
+  if ($script:noFixSet -contains $id -and $fix) { $fix = @(@($fix) | ForEach-Object { $_ -replace '^자동 조치 ▶[^.]*\.\s*','자동 조치 제외(담당자 설정) ▶ 직접 또는 담당자 처리. ' }) }
   Out-R "######################################################################"
   Out-R "[ID]     : $id"
   Out-R "[항목]   : $title"
@@ -294,9 +306,14 @@ function Save-Result {
     domainJoined=[bool]$cs.PartOfDomain; supportStatus="$($OsP.status)"; eolDate="$($OsP.eolDate)"
     daysLeft=$OsP.daysLeft; esu="$($OsP.esu)"; psVersion="$($OsP.psVersion)"
   }
+  $profObj = [ordered]@{
+    name="$ProfileName"; expectProduct="$ExpectProduct"; expectVersion="$ExpectVersion"; expectEdition="$ExpectEdition"
+    match=($script:profileDiff.Count -eq 0); diff=@($script:profileDiff)
+    skipItems=@($script:skipSet); noFixItems=@($script:noFixSet)
+  }
   $obj = [ordered]@{
     schema='winsec/1'; toolVersion="$TOOL_VERSION"; toolBuild="$TOOL_BUILD"; collectedAt=(Get-Date -Format 's'); ownerEmail="$OwnerEmail"; token="$SheetToken"
-    pc=$pcObj; osProfile=$osObj
+    pc=$pcObj; osProfile=$osObj; buildProfile=$profObj
     summary=[ordered]@{ pass=$script:PASS; vuln=$script:FAIL; rec=$script:REC; info=$script:INFO; applied=$script:applied; failed=$script:failed }
     items=@($script:items); remediation=@($script:fixlog)
   }
@@ -326,6 +343,14 @@ if (-not $OwnerEmail -and -not $Force) {
   if ($OwnerEmail) { try { Set-Content -Path $ownerFile -Value $OwnerEmail -Encoding UTF8 } catch {} }
 }
 
+# --- 빌더에서 지정한 예상 환경과 실제 환경 비교(불일치 시 경고만, 실행은 계속) ---
+$script:profileDiff = @()
+if ($ExpectProduct -and $OsP.product -ne $ExpectProduct) { $script:profileDiff += "제품 예상 '$ExpectProduct' ≠ 실제 '$($OsP.product)'" }
+if ($ExpectVersion -and $OsP.version -ne $ExpectVersion) { $script:profileDiff += "버전 예상 '$ExpectVersion' ≠ 실제 '$($OsP.version)'" }
+if ($ExpectEdition) {
+  $edOk = if ($ExpectEdition -eq 'LTSC') { $editionName -match 'LTSC' } else { $editionName -eq $ExpectEdition }
+  if (-not $edOk) { $script:profileDiff += "에디션 예상 '$ExpectEdition' ≠ 실제 '$editionName'" }
+}
 Out-R "======================================================================"
 Out-R " Windows 보안 점검·조치 결과 (주정통 기술적 취약점 가이드 기준)"
 Out-R " 호스트  : $hostnm   /   사용자 : $env:USERNAME"
@@ -333,6 +358,9 @@ Out-R " 점검시각: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Out-R " 도구버전: v$TOOL_VERSION  (빌드 $TOOL_BUILD)"
 Out-R " Windows : $($os.Caption) ($disp, build $bld) [$arch] / 에디션 $editionName"
 Out-R (" OS 판별 : {0} {1} / 채널 {2} / 지원 상태 {3}{4}" -f $OsP.product,$OsP.version,$OsP.channel,$OsP.status,$(if($OsP.eolDate){" (종료일 $($OsP.eolDate), 남은 $($OsP.daysLeft)일)"}else{''}))
+if ($ProfileName -or $ExpectProduct) { Out-R " 프로필  : $(if($ProfileName){$ProfileName}else{'(이름 없음)'}) / 예상 환경 $ExpectProduct $ExpectVersion $ExpectEdition → $(if($script:profileDiff.Count -eq 0){'일치'}else{'불일치: ' + ($script:profileDiff -join '; ') + ' — 이 PC용 패키지인지 확인'})" }
+if ($script:skipSet.Count -gt 0)  { Out-R " 점검 제외 : $($script:skipSet -join ', ')" }
+if ($script:noFixSet.Count -gt 0) { Out-R " 자동 조치 제외 : $($script:noFixSet -join ', ')" }
 Out-R " 설정    : $(if(Test-Path (Join-Path $cfgDir 'config.txt')){'config.txt'}elseif(Test-Path (Join-Path $cfgDir 'sheet_config.txt')){'sheet_config.txt(v1.0 호환)'}else{'기본값'}) / 최소길이 ${PolicyMinPwLen}자 · 잠금 ${PolicyLockout}회 · 화면보호기 ${PolicyScreenSaverSec}초 / 모드 $(if($CheckOnly){'점검만'}else{'점검+자동조치'})"
 Out-R "======================================================================"
 
@@ -746,19 +774,22 @@ if ($script:isDomain) {
   Log "  [안내] 도메인 가입 PC — 암호·잠금 정책은 도메인 GPO가 적용되므로 로컬 조치를 생략합니다(담당자가 GPO로 관리)"
 } else {
 Add-Undo 'secedit /configure /db (Join-Path $env:TEMP ''winsec_restore.sdb'') /cfg (Join-Path $here ''secpol_backup.cfg'') /areas SECURITYPOLICY /quiet | Out-Null'
-try {
-  & net accounts "/minpwlen:$PolicyMinPwLen" "/minpwage:$PolicyMinPwAge" | Out-Null
-  Log "  [적용] 최소 길이 ${PolicyMinPwLen}자 / 최소 사용기간 ${PolicyMinPwAge}일 (만료 주기는 자동 미적용 — 권고)"
-  $script:applied++
-} catch { Log "  [실패] 패스워드 정책: $($_.Exception.Message)"; $script:failed++ }
-try {
+if (Fix-Allowed 'PC-02' '패스워드 최소 길이') { try {
+  & net accounts "/minpwlen:$PolicyMinPwLen" | Out-Null
+  Log "  [적용] 패스워드 최소 길이 ${PolicyMinPwLen}자"; $script:applied++
+} catch { Log "  [실패] 패스워드 최소 길이: $($_.Exception.Message)"; $script:failed++ } }
+if (Fix-Allowed 'ADD-06' '패스워드 최소 사용기간') { try {
+  & net accounts "/minpwage:$PolicyMinPwAge" | Out-Null
+  Log "  [적용] 패스워드 최소 사용기간 ${PolicyMinPwAge}일 (만료 주기는 자동 미적용 — 권고)"; $script:applied++
+} catch { Log "  [실패] 패스워드 최소 사용기간: $($_.Exception.Message)"; $script:failed++ } }
+if (Fix-Allowed 'ADD-07' '계정 잠금 임계값') { try {
   & net accounts "/lockoutthreshold:$PolicyLockout" "/lockoutwindow:$LockoutWindow" "/lockoutduration:$LockoutDuration" | Out-Null
   Log "  [적용] 계정 잠금 임계값 ${PolicyLockout}회 / 지속 ${LockoutDuration}분 / 초기화 ${LockoutWindow}분"
   $script:applied++
-} catch { Log "  [실패] 계정 잠금: $($_.Exception.Message)"; $script:failed++ }
+} catch { Log "  [실패] 계정 잠금: $($_.Exception.Message)"; $script:failed++ } }
 
 # 패스워드 복잡성 (secedit) — net accounts로는 설정 불가
-try {
+if (Fix-Allowed 'ADD-05' '패스워드 복잡성') { try {
   $cfg = Join-Path $env:TEMP "secfix_$ts.cfg"; $sdb = Join-Path $env:TEMP "secfix_$ts.sdb"
   secedit /export /cfg $cfg /areas SECURITYPOLICY /quiet | Out-Null
   if (Test-Path $cfg) {
@@ -775,15 +806,15 @@ try {
     }
     Remove-Item $cfg,$sdb -Force -ErrorAction SilentlyContinue
   } else { Log "  [실패] 패스워드 복잡성: secedit export 실패"; $script:failed++ }
-} catch { Log "  [실패] 패스워드 복잡성: $($_.Exception.Message)"; $script:failed++ }
+} catch { Log "  [실패] 패스워드 복잡성: $($_.Exception.Message)"; $script:failed++ } }
 }
 
 # Guest 비활성화
-try {
+if (Fix-Allowed 'ADD-03' 'Guest 계정 비활성화') { try {
   $g = Get-LocalUser -ErrorAction Stop | Where-Object { $_.SID.Value -like '*-501' } | Select-Object -First 1
   if ($g -and $g.Enabled) { Disable-LocalUser -SID $g.SID -ErrorAction Stop; Add-Undo "Enable-LocalUser -SID '$($g.SID.Value)'"; Log "  [적용] Guest 계정 비활성화"; $script:applied++ }
   elseif ($g) { Log "  [유지] Guest 계정 (이미 비활성)" }
-} catch { Log "  [실패] Guest 비활성화: $($_.Exception.Message)"; $script:failed++ }
+} catch { Log "  [실패] Guest 비활성화: $($_.Exception.Message)"; $script:failed++ } }
 
 #====================================================================== 2. 불필요한 서비스
 Log ""
@@ -793,8 +824,9 @@ $svcList = @(
   @('SharedAccess','ICS(인터넷 연결 공유)'), @('RemoteAccess','라우팅 및 원격 액세스'),
   @('simptcp','Simple TCP/IP'), @('FTPSVC','FTP'), @('W3SVC','IIS(웹)')
 )
+$fixSvc = Fix-Allowed 'PC-04' '불필요한 서비스 중지'
 foreach ($s in $svcList) {
-  if ($OsP.isServer) { break }
+  if ($OsP.isServer -or -not $fixSvc) { break }
   try {
     $svc = Get-Service -Name $s[0] -ErrorAction SilentlyContinue
     if (-not $svc) { continue }
@@ -811,14 +843,15 @@ if ($OsP.isServer) { Log "  [안내] 서버 OS — 업무 서비스 보호를 �
 Log "  ※ SSDP Discovery / UPnP Device Host 는 무선 디스플레이·캐스팅 사용을 위해 끄지 않았습니다."
 
 # SMBv1 비활성화
-try {
+if (Fix-Allowed 'ADD-04' 'SMBv1 비활성화') { try {
   $smb1 = (Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol
   if ($smb1) { Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force -ErrorAction Stop; Add-Undo 'Set-SmbServerConfiguration -EnableSMB1Protocol $true -Force'; Log "  [적용] SMBv1 비활성화"; $script:applied++ }
   else { Log "  [유지] SMBv1 (이미 비활성)" }
-} catch { Log "  [실패] SMBv1: $($_.Exception.Message)"; $script:failed++ }
+} catch { Log "  [실패] SMBv1: $($_.Exception.Message)"; $script:failed++ } }
 
 # 방화벽 모든 프로필 켜기 (타사 방화벽/보안 제품이 관리하면 건너뜀)
-if ($script:tpFwName -or $script:tpSecName) {
+if (-not (Fix-Allowed 'PC-10' '방화벽 켜기')) { }
+elseif ($script:tpFwName -or $script:tpSecName) {
   Log "  [유지] 방화벽: 타사 제품($(if($script:tpFwName){$script:tpFwName}else{$script:tpSecName}))이 관리 중 — Windows 방화벽 조치 생략(켜도 제품이 다시 끔)"
 } else {
   try {
@@ -835,7 +868,7 @@ if ($script:tpFwName -or $script:tpSecName) {
 #====================================================================== 3. 감사 정책
 Log ""
 Log "[3] 감사 정책 (핵심 범주 성공·실패 기록)"
-if (Test-Path (Join-Path $backupDir 'audit_backup.csv')) { Add-Undo 'auditpol /restore "/file:$(Join-Path $here ''audit_backup.csv'')" | Out-Null' }
+if ((Test-Path (Join-Path $backupDir 'audit_backup.csv')) -and -not ($script:skipSet -contains 'ADD-12' -or $script:noFixSet -contains 'ADD-12')) { Add-Undo 'auditpol /restore "/file:$(Join-Path $here ''audit_backup.csv'')" | Out-Null' }
 $auditCats = @(
   @('{69979850-797A-11D9-BED3-505054503030}','계정 로그온'),
   @('{6997984E-797A-11D9-BED3-505054503030}','계정 관리'),
@@ -843,7 +876,9 @@ $auditCats = @(
   @('{6997984D-797A-11D9-BED3-505054503030}','정책 변경'),
   @('{69979848-797A-11D9-BED3-505054503030}','시스템')
 )
+$fixAudit = Fix-Allowed 'ADD-12' '감사 정책'
 foreach ($c in $auditCats) {
+  if (-not $fixAudit) { break }
   try { & auditpol /set "/category:$($c[0])" /success:enable /failure:enable *> $null
         if ($LASTEXITCODE -eq 0) { Log "  [적용] 감사: $($c[1])"; $script:applied++ } else { Log "  [실패] 감사: $($c[1]) (코드 $LASTEXITCODE)"; $script:failed++ } }
   catch { Log "  [실패] 감사: $($c[1]) : $($_.Exception.Message)"; $script:failed++ }
@@ -856,16 +891,18 @@ $P_SYS = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $P_LSA = 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa'
 $P_WL  = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $P_EXP = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
-Set-RegValue $P_LSA 'RestrictAnonymous'      'DWord'  1   '익명 열거 제한(RestrictAnonymous)'
-Set-RegValue $P_LSA 'RestrictAnonymousSAM'   'DWord'  1   '익명 SAM 열거 제한(RestrictAnonymousSAM)'
-Set-RegValue $P_SYS 'ShutdownWithoutLogon'   'DWord'  0   '로그온하지 않고 시스템 종료 허용 해제'
-Set-RegValue $P_WL  'AutoAdminLogon'         'String' "0" '자동 로그온 해제'
-Set-RegValue $P_EXP 'NoDriveTypeAutoRun'     'DWord'  255 '이동식 미디어 자동실행 차단'
+if (Fix-Allowed 'ADD-14' '익명 열거 제한') {
+  Set-RegValue $P_LSA 'RestrictAnonymous'      'DWord'  1   '익명 열거 제한(RestrictAnonymous)'
+  Set-RegValue $P_LSA 'RestrictAnonymousSAM'   'DWord'  1   '익명 SAM 열거 제한(RestrictAnonymousSAM)' }
+if (Fix-Allowed 'ADD-15' '미로그온 시스템 종료 해제') { Set-RegValue $P_SYS 'ShutdownWithoutLogon' 'DWord' 0 '로그온하지 않고 시스템 종료 허용 해제' }
+if (Fix-Allowed 'ADD-17' '자동 로그온 해제')         { Set-RegValue $P_WL  'AutoAdminLogon' 'String' "0" '자동 로그온 해제' }
+if (Fix-Allowed 'PC-12' '이동식 미디어 자동실행 차단') { Set-RegValue $P_EXP 'NoDriveTypeAutoRun' 'DWord' 255 '이동식 미디어 자동실행 차단' }
 
 #====================================================================== 5. 화면 보호기
 Log ""
 Log "[5] 화면 보호기 (대기 시간 + 잠금)"
 $P_DESK = 'HKCU:\Control Panel\Desktop'
+if (Fix-Allowed 'PC-11' '화면 보호기') {
 Set-RegValue $P_DESK 'ScreenSaveActive'    'String' "1"                     '화면 보호기 사용'
 Set-RegValue $P_DESK 'ScreenSaveTimeOut'   'String' "$PolicyScreenSaverSec" "화면 보호기 대기 시간(${PolicyScreenSaverSec}초)"
 Set-RegValue $P_DESK 'ScreenSaverIsSecure' 'String' "1"                     '다시 시작 시 암호 요구'
@@ -875,6 +912,7 @@ if ([string]::IsNullOrWhiteSpace($curScr)) {
   if (Test-Path $defScr) { Set-RegValue $P_DESK 'SCRNSAVE.EXE' 'String' $defScr '기본 화면 보호기 지정(빈 화면 — 잠금 동작용)' }
   else { Log "  [유지] 화면 보호기 실행파일 (기본 보호기 없음 — 사용자가 보호기를 지정해야 잠금 동작)" }
 } else { Log "  [유지] 화면 보호기 실행파일 (이미 지정됨)" }
+}
 
 Log ""
 Log "[원복]"

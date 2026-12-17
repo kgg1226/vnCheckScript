@@ -47,6 +47,12 @@ cfg_get(){  # $1=키 → 첫 번째로 값이 있는 설정 파일의 값 (경�
 RUN_MODE=$(cfg_get RUN_MODE); case "$RUN_MODE" in ask|auto|check) ;; *) RUN_MODE="ask";; esac
 EOL_WARN_DAYS=$(cfg_get EOL_WARN_DAYS); case "$EOL_WARN_DAYS" in ''|*[!0-9]*) EOL_WARN_DAYS=90;; esac
 MAC_LATEST_MAJOR=$(cfg_get MAC_LATEST_MAJOR); case "$MAC_LATEST_MAJOR" in ''|*[!0-9]*) MAC_LATEST_MAJOR="";; esac
+# ---- 스크립트 빌더(builder/)가 환경에 맞춰 넣는 값: 항목 제외·자동 조치 제외·예상 환경 ----
+norm_list(){ printf '%s' "$1" | tr ',;' '  ' | tr '[:lower:]' '[:upper:]' | tr -s ' ' | sed 's/^ //;s/ $//'; }
+SKIP_ITEMS=$(norm_list "$(cfg_get SKIP_ITEMS)")
+NO_FIX_ITEMS=$(norm_list "$(cfg_get NO_FIX_ITEMS)")
+PROFILE_NAME=$(cfg_get PROFILE_NAME); EXPECT_PRODUCT=$(cfg_get EXPECT_PRODUCT); EXPECT_VERSION=$(cfg_get EXPECT_VERSION)
+in_list(){ case " $2 " in *" $1 "*) return 0;; esac; return 1; }
 
 TS=$(date +%Y%m%d_%H%M%S)
 HOSTN=$(scutil --get ComputerName 2>/dev/null || hostname)
@@ -56,7 +62,7 @@ OSMAJ=$(echo "$OSVER" | cut -d. -f1)
 OSBUILD=$(sw_vers -buildVersion 2>/dev/null)
 OSNAME=$(sw_vers -productName 2>/dev/null)
 TOOL_VERSION="1.1"        # 도구 버전 (Win·Mac 공통, 릴리스마다 갱신)
-TOOL_BUILD="2026-12-16"   # 빌드 일자
+TOOL_BUILD="2026-12-17"   # 빌드 일자
 ARCH=$(uname -m)
 if [ "$ARCH" = "arm64" ]; then CHIP="Apple Silicon"; APPLE_SILICON=1; else CHIP="Intel"; APPLE_SILICON=0; fi
 
@@ -84,6 +90,9 @@ elif [ "$OS_GAP" -eq 1 ]; then OS_STATUS="지원 중(N-1)"
 elif [ "$OS_GAP" -eq 2 ]; then OS_STATUS="보안 업데이트만(N-2)"
 else OS_STATUS="지원 종료(추정)"; fi
 TOOL_SUPPORTED=1; [ "$OSMAJ" -lt 13 ] && TOOL_SUPPORTED=0
+PROFILE_DIFF=""
+[ -n "$EXPECT_PRODUCT" ] && [ "$EXPECT_PRODUCT" != "macOS" ] && PROFILE_DIFF="제품 예상 '$EXPECT_PRODUCT' ≠ 실제 'macOS'"
+[ -n "$EXPECT_VERSION" ] && [ "$EXPECT_VERSION" != "$OSMAJ" ] && PROFILE_DIFF="${PROFILE_DIFF:+$PROFILE_DIFF; }버전 예상 macOS $EXPECT_VERSION ≠ 실제 macOS $OSMAJ"
 
 echo "============================================================"
 echo " macOS 보안 점검 및 조치   v$TOOL_VERSION  (빌드 $TOOL_BUILD)"
@@ -186,6 +195,9 @@ model_name() {
 PASS=0; FAIL=0; REC=0; INFO=0; RECHG=0
 IID=(); ITITLE=(); IRESULT=(); IEVID=(); IBASIS=(); IACTION=()
 emit(){
+  in_list "$1" "$SKIP_ITEMS" && return 0
+  local act="$6"
+  if in_list "$1" "$NO_FIX_ITEMS"; then act=$(printf '%s' "$act" | sed 's/^자동 조치 ▶[^.]*\.[[:space:]]*/자동 조치 제외(담당자 설정) ▶ 직접 또는 담당자 처리. /'); set -- "$1" "$2" "$3" "$4" "$5" "$act"; fi
   out "######################################################################"
   out "[ID]     : $1"
   out "[항목]   : $2"
@@ -225,6 +237,10 @@ reassess(){
 
 APPLIED=0; FAILED=0
 FSTATUS=(); FTEXT=()
+fix_ok(){  # $1=항목 ID $2=설명 — 담당자가 제외한 항목이면 조치하지 않음
+  if in_list "$1" "$SKIP_ITEMS" || in_list "$1" "$NO_FIX_ITEMS"; then fixlog "안내" "$2 ($1): 담당자 설정에 따라 자동 조치 제외"; return 1; fi
+  return 0
+}
 fixlog(){ out "  [$1] $2"; FSTATUS+=("$1"); FTEXT+=("$2"); case "$1" in 적용) APPLIED=$((APPLIED+1));; 실패) FAILED=$((FAILED+1));; esac; }
 addback(){ printf '%s\n' "$*" >> "$BACKUP"; }
 
@@ -259,6 +275,9 @@ write_json(){
     printf '    "osSupport": "%s",\n' "$(json_escape "$OS_STATUS")"
     printf '    "osEolDate": ""\n'
     printf '  },\n'
+    printf '  "buildProfile": { "name": "%s", "expectProduct": "%s", "expectVersion": "%s", "match": %s, "diff": "%s", "skipItems": "%s", "noFixItems": "%s" },\n' \
+      "$(json_escape "$PROFILE_NAME")" "$(json_escape "$EXPECT_PRODUCT")" "$(json_escape "$EXPECT_VERSION")" "$( [ -z "$PROFILE_DIFF" ] && echo true || echo false )" \
+      "$(json_escape "$PROFILE_DIFF")" "$(json_escape "$SKIP_ITEMS")" "$(json_escape "$NO_FIX_ITEMS")"
     printf '  "osProfile": { "family": "macOS", "product": "macOS %s", "version": "%s", "build": "%s", "edition": "%s", "channel": "", "isServer": false, "supportStatus": "%s", "latestMajor": %s, "eolDate": "" },\n' \
       "$(json_escape "$OS_CODENAME")" "$(json_escape "$OSVER")" "$(json_escape "$OSBUILD")" "$(json_escape "$CHIP")" "$(json_escape "$OS_STATUS")" "${LATEST_MAJ:-0}"
     printf '  "summary": { "pass": %d, "vuln": %d, "rec": %d, "info": %d, "applied": %d, "failed": %d },\n' "$PASS" "$FAIL" "$REC" "$INFO" "$APPLIED" "$FAILED"
@@ -313,6 +332,11 @@ out " 점검시각: $(date '+%Y-%m-%d %H:%M:%S')"
 out " 도구버전: v$TOOL_VERSION  (빌드 $TOOL_BUILD)"
 out " 시스템  : $OSNAME $OSVER (build $OSBUILD) [$CHIP / $ARCH]"
 out " OS 판별 : macOS $OSMAJ $OS_CODENAME / 지원 상태 $OS_STATUS (최신 추정 macOS $LATEST_MAJ — $LATEST_SRC)"
+if [ -n "$PROFILE_NAME" ] || [ -n "$EXPECT_VERSION" ]; then
+  out " 프로필  : ${PROFILE_NAME:-(이름 없음)} / 예상 환경 ${EXPECT_PRODUCT:-macOS} ${EXPECT_VERSION} → $( [ -z "$PROFILE_DIFF" ] && echo '일치' || echo "불일치: $PROFILE_DIFF — 이 Mac용 패키지인지 확인" )"
+fi
+[ -n "$SKIP_ITEMS" ]   && out " 점검 제외 : $SKIP_ITEMS"
+[ -n "$NO_FIX_ITEMS" ] && out " 자동 조치 제외 : $NO_FIX_ITEMS"
 out " 모드    : $( [ "$CHECK_ONLY" = "1" ] && echo '점검만' || echo '점검+자동조치' ) / 설정 $( [ -f "$SCRIPT_DIR/config.txt" ] && echo 'config.txt' || { [ -f "$SCRIPT_DIR/sheet_config.txt" ] && echo 'sheet_config.txt(v1.0 호환)' || echo '기본값'; } )"
 out "======================================================================"
 [ "$HAVE_SUDO" = "0" ] && out "※ 관리자 권한 없음 — 원격 로그인/방화벽/파일 공유 등 일부 항목은 '정보'로 표시됩니다."
@@ -579,6 +603,7 @@ chmod +x "$BACKUP" 2>/dev/null
 section "조치 결과 (자동 적용 내역)"
 
 # 화면 잠금 즉시 암호 (현재 사용자)
+if fix_ok MAC-01 "화면 잠금 암호"; then
 if [ "${OSMAJ:-0}" -ge 13 ]; then
   fixlog "안내" "화면 잠금 암호는 명령 적용이 제한됩니다(macOS 13+). 시스템 설정 → 잠금 화면 → '화면 보호기 시작/디스플레이 끈 후 암호 요구'를 '즉시'~'5초'로 설정하세요"
 else
@@ -589,8 +614,10 @@ else
   defaults write com.apple.screensaver askForPasswordDelay -int 60 2>/dev/null
   fixlog "적용" "화면 잠금 시 암호 요구 (60초 유예 후)"
 fi
+fi
 
 # 자동 로그인 끄기
+if fix_ok MAC-02 "자동 로그인 끄기"; then
 cural=$($SUDO defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser 2>/dev/null)
 if [ -n "$cural" ]; then
   addback "sudo defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string $cural"
@@ -598,8 +625,10 @@ if [ -n "$cural" ]; then
   $SUDO rm -f /etc/kcpassword 2>/dev/null
   fixlog "적용" "자동 로그인 끄기 (이전: $cural)"
 else fixlog "유지" "자동 로그인 (이미 꺼짐)"; fi
+fi
 
 # 게스트 계정 끄기
+if fix_ok MAC-03 "게스트 계정 끄기"; then
 curg=$($SUDO defaults read /Library/Preferences/com.apple.loginwindow GuestEnabled 2>/dev/null)
 if [ "$curg" = "1" ]; then
   addback "sudo defaults write /Library/Preferences/com.apple.loginwindow GuestEnabled -int $curg"
@@ -607,8 +636,10 @@ if [ "$curg" = "1" ]; then
   $SUDO sysadminctl -guestAccount off 2>/dev/null
   fixlog "적용" "게스트 계정 끄기"
 else fixlog "유지" "게스트 계정 (이미 꺼짐)"; fi
+fi
 
 # Gatekeeper 켜기
+if fix_ok MAC-07 "Gatekeeper 켜기"; then
 curgk=$(spctl --status 2>/dev/null)
 case "$curgk" in
   *enabled*) fixlog "유지" "Gatekeeper (이미 켜짐)";;
@@ -620,8 +651,10 @@ case "$curgk" in
       if $SUDO spctl --master-enable >/dev/null 2>&1; then fixlog "적용" "Gatekeeper 켜기"; else fixlog "실패" "Gatekeeper"; fi
     fi;;
 esac
+fi
 
 # 자동 보안 업데이트 켜기
+if fix_ok MAC-08 "자동 보안 업데이트"; then
 SU_CHG=""
 for kv in AutomaticCheckEnabled AutomaticDownload CriticalUpdateInstall ConfigDataInstall; do
   c=$($SUDO defaults read /Library/Preferences/com.apple.SoftwareUpdate "$kv" 2>/dev/null)
@@ -631,8 +664,10 @@ for kv in AutomaticCheckEnabled AutomaticDownload CriticalUpdateInstall ConfigDa
   SU_CHG="$SU_CHG $kv"
 done
 if [ -n "$SU_CHG" ]; then fixlog "적용" "자동 보안 업데이트 켜기 ($SU_CHG )"; else fixlog "유지" "자동 보안 업데이트 (이미 켜짐)"; fi
+fi
 
 # 방화벽 켜기 + 스텔스
+if fix_ok MAC-09 "방화벽·스텔스"; then
 SFW=/usr/libexec/ApplicationFirewall/socketfilterfw
 curfw=$($SUDO $SFW --getglobalstate 2>/dev/null)
 case "$curfw" in
@@ -647,8 +682,10 @@ case "$curst" in
   *) addback "sudo $SFW --setstealthmode off"
      if $SUDO $SFW --setstealthmode on >/dev/null 2>&1; then fixlog "적용" "스텔스 모드 켜기"; else fixlog "실패" "스텔스 모드"; fi;;
 esac
+fi
 
 # 원격 로그인(SSH) 끄기
+if fix_ok MAC-10 "원격 로그인(SSH) 끄기"; then
 if [ "$HAVE_SUDO" = "1" ] && [ "$(ssh_state)" = "on" ]; then
   addback "sudo systemsetup -f -setremotelogin on >/dev/null 2>&1 || { sudo launchctl enable system/com.openssh.sshd; sudo launchctl bootstrap system /System/Library/LaunchDaemons/ssh.plist; }"
   $SUDO systemsetup -f -setremotelogin off >/dev/null 2>&1
@@ -659,12 +696,15 @@ if [ "$HAVE_SUDO" = "1" ] && [ "$(ssh_state)" = "on" ]; then
   if [ "$(ssh_state)" = "off" ]; then fixlog "적용" "원격 로그인(SSH) 끄기"; else fixlog "실패" "원격 로그인(SSH) 끄기 — 시스템 설정 → 일반 → 공유에서 직접 끄기"; fi
 elif [ "$HAVE_SUDO" = "1" ]; then fixlog "유지" "원격 로그인(SSH) (이미 꺼짐)"
 else fixlog "안내" "원격 로그인(SSH): 관리자 권한이 없어 조치하지 않음"; fi
+fi
 
 # 원격 관리(ARD) 끄기
+if fix_ok MAC-11 "원격 관리(ARD) 끄기"; then
 if [ -e "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd" ]; then
   $SUDO /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -deactivate -stop >/dev/null 2>&1
   fixlog "적용" "원격 관리(ARD) 끄기 (필요 시 시스템 설정에서 다시 켜기)"
 else fixlog "유지" "원격 관리(ARD) (이미 꺼짐)"; fi
+fi
 
 # ---- 조치 후 재점검 (자동 — 최종 상태 반영) ----
 section "조치 전후 비교 (자동 재점검 — 최종 상태 반영)"
