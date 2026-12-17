@@ -1,0 +1,43 @@
+# ============================================================
+#  보안 점검 도구 설정 파일 v1.1  (이 파일만 수정하세요)
+# ============================================================
+#  · 모든 항목은 비워 두어도 됩니다(기본값으로 정상 동작).
+#  · 값은 '=' 바로 뒤 같은 줄에 적습니다.  예) RUN_MODE=check
+#  · 스크립트 본체(.ps1 / .command)는 절대 편집하지 마세요.
+#    (편집기로 저장하면 인코딩이 바뀌어 다른 PC에서 실행 오류가 납니다)
+#  · v1.0 의 sheet_config.txt 도 계속 읽습니다(config.txt 가 우선).
+# ============================================================
+
+# ---- 실행 모드 ----
+# ask   : 실행할 때 메뉴 표시 (기본, 개별 사용자 배포용)
+# auto  : 메뉴 없이 바로 점검 + 자동 조치 (일괄 배포용)
+# check : 메뉴 없이 점검만 (사전 진단용)
+RUN_MODE=
+
+# ---- 프로필 · 항목 조정 (builder/ 의 스크립트 빌더가 자동으로 채움) ----
+# 결과에 표시할 프로필 이름
+PROFILE_NAME=
+# 이 패키지가 대상으로 하는 환경. 실제 PC와 다르면 결과에 '불일치' 경고
+#  예) Windows: EXPECT_PRODUCT=Windows 11 / EXPECT_VERSION=25H2 / EXPECT_EDITION=Pro
+#      macOS  : EXPECT_PRODUCT=macOS / EXPECT_VERSION=26
+EXPECT_PRODUCT=
+EXPECT_VERSION=
+# 점검 자체를 하지 않을 항목 ID (쉼표 구분, 예: PC-05,PC-13)
+SKIP_ITEMS=
+# 점검은 하되 자동 조치는 하지 않을 항목 ID (예: PC-10)
+NO_FIX_ITEMS=
+
+# ---- 자산 식별 ----
+# 일괄 배포 시 담당자 이메일을 미리 지정(비우면 첫 실행 때 1회 질문)
+OWNER_EMAIL=
+
+# ---- 구글 시트 전송 (선택) ----
+# 본인이 배포한 Apps Script 웹앱 URL. 만드는 법: google-sheet/SETUP.md
+#  예) SHEET_URL=https://script.google.com/macros/s/AKfyc...(본인 URL).../exec
+SHEET_URL=
+# .gs 의 SHARED_TOKEN 과 같은 값 (실제 값은 배포 담당자만 관리, 저장소 커밋 금지)
+SHEET_TOKEN=
+
+# ---- OS 버전 판정 (비우면 자동) ----
+# 최신 macOS 주 버전 고정(예: 26). 비우면 출시 주기로 자동 추정
+MAC_LATEST_MAJOR=
