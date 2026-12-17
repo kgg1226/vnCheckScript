@@ -75,6 +75,13 @@ def main():
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
     print(f"완료: {out}")
+    # GitHub Pages 배포본 (저장소 루트 docs/index.html, Pages 소스: /docs)
+    pages_dir = os.path.join(os.path.dirname(ROOT), "docs")
+    os.makedirs(pages_dir, exist_ok=True)
+    with open(os.path.join(pages_dir, "index.html"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(html)
+    open(os.path.join(pages_dir, ".nojekyll"), "w").close()
+    print(f"완료: {os.path.join(pages_dir, 'index.html')}")
     print(f"  Windows 항목 {len(win_items)}개(자동 조치 {len(win_fix)}) / macOS 항목 {len(mac_items)}개(자동 조치 {len(mac_fix)})")
     print(f"  수명주기 행: 클라이언트 {len(win_lc)} / 서버 {len(srv_lc)}")
 

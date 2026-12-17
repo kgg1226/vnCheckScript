@@ -70,6 +70,10 @@ Windows는 30개, macOS는 18개 항목을 점검합니다. v1.1부터 **실행�
 
 설정 파일을 직접 고치지 않고, 화면에서 대상 환경을 고르면 그 환경에 맞춘 실행 패키지를 만드는 **오프라인 단일 HTML** 입니다.
 
+**웹에서 바로 사용 (GitHub Pages)**: https://kgg1226.github.io/vnCheckScript/
+- `docs/index.html` 은 `tools/build_builder.py` 실행 시 빌더 HTML 과 동일한 내용으로 함께 생성됨.
+- 페이지는 공개 URL 이지만 모든 처리는 브라우저 안에서만 수행(CSP `connect-src 'none'`, 외부 전송 없음). 시트 토큰 입력이 꺼려지면 오프라인 HTML 을 사용하고 토큰은 `config.txt` 에 직접 기입 권장.
+
 ```mermaid
 flowchart LR
     A[빌더 HTML 열기] --> B[1. 대상 환경 선택<br/>OS·버전·에디션·관리 환경]
